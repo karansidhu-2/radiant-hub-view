@@ -27,6 +27,7 @@ export type Database = {
           entity_type: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           admin_email?: string | null
@@ -60,6 +61,7 @@ export type Database = {
           email: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           added_by?: string | null
           created_at?: string
@@ -99,6 +101,7 @@ export type Database = {
           user_id: string | null
           zip: string
         }
+        ComputedFields: never
         Insert: {
           city: string
           created_at?: string
@@ -174,6 +177,7 @@ export type Database = {
           source: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           booking_id?: string | null
           capacity: number
@@ -225,6 +229,7 @@ export type Database = {
           to_email: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           context?: Json | null
@@ -267,7 +272,7 @@ export type Database = {
           is_admin: boolean | null
           kind: string
           message: string | null
-          meta: Json
+          meta: NonNullable<Json>
           name: string
           path: string | null
           session_id: string | null
@@ -277,6 +282,7 @@ export type Database = {
           user_id: string | null
           value: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           duration_ms?: number | null
@@ -284,7 +290,7 @@ export type Database = {
           is_admin?: boolean | null
           kind: string
           message?: string | null
-          meta?: Json
+          meta?: NonNullable<Json>
           name: string
           path?: string | null
           session_id?: string | null
@@ -301,7 +307,7 @@ export type Database = {
           is_admin?: boolean | null
           kind?: string
           message?: string | null
-          meta?: Json
+          meta?: NonNullable<Json>
           name?: string
           path?: string | null
           session_id?: string | null
@@ -326,6 +332,7 @@ export type Database = {
           quantity: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           brand?: string | null
           created_at?: string
@@ -382,6 +389,7 @@ export type Database = {
           user_id: string | null
           zip: string
         }
+        ComputedFields: never
         Insert: {
           city: string
           created_at?: string
@@ -434,13 +442,13 @@ export type Database = {
           category: string
           created_at: string
           description: string
-          features: Json
+          features: NonNullable<Json>
           hspf: number | null
           id: string
           image_url: string | null
           installation_fee: number
           low_stock_threshold: number | null
-          media: Json
+          media: NonNullable<Json>
           name: string
           price: number
           published: boolean
@@ -450,6 +458,7 @@ export type Database = {
           tag: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           available?: boolean
           brand: string
@@ -457,13 +466,13 @@ export type Database = {
           category: string
           created_at?: string
           description: string
-          features?: Json
+          features?: NonNullable<Json>
           hspf?: number | null
           id?: string
           image_url?: string | null
           installation_fee?: number
           low_stock_threshold?: number | null
-          media?: Json
+          media?: NonNullable<Json>
           name: string
           price: number
           published?: boolean
@@ -480,13 +489,13 @@ export type Database = {
           category?: string
           created_at?: string
           description?: string
-          features?: Json
+          features?: NonNullable<Json>
           hspf?: number | null
           id?: string
           image_url?: string | null
           installation_fee?: number
           low_stock_threshold?: number | null
-          media?: Json
+          media?: NonNullable<Json>
           name?: string
           price?: number
           published?: boolean
@@ -506,6 +515,7 @@ export type Database = {
           id: string
           phone: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -543,6 +553,7 @@ export type Database = {
           user_id: string | null
           zip: string
         }
+        ComputedFields: never
         Insert: {
           city?: string | null
           created_at?: string
@@ -590,6 +601,7 @@ export type Database = {
           hit_at: string
           key: string
         }
+        ComputedFields: never
         Insert: {
           hit_at?: string
           key: string
@@ -610,6 +622,7 @@ export type Database = {
           period_type: string
           started_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -636,18 +649,19 @@ export type Database = {
           admin_email: string | null
           admin_id: string
           created_at: string
-          details: Json
+          details: NonNullable<Json>
           id: string
           review_id: string | null
           service_name: string | null
           target_user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           admin_email?: string | null
           admin_id: string
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           review_id?: string | null
           service_name?: string | null
@@ -658,7 +672,7 @@ export type Database = {
           admin_email?: string | null
           admin_id?: string
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           review_id?: string | null
           service_name?: string | null
@@ -682,6 +696,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           booking_id: string
@@ -738,6 +753,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           admin_note?: string | null
           admin_reply?: string | null
@@ -788,10 +804,11 @@ export type Database = {
           event: string
           id: string
           ip_hash: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           outcome: string
           reason: string | null
         }
+        ComputedFields: never
         Insert: {
           actor_role?: string
           actor_user_id?: string | null
@@ -801,7 +818,7 @@ export type Database = {
           event: string
           id?: string
           ip_hash?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           outcome?: string
           reason?: string | null
         }
@@ -814,7 +831,7 @@ export type Database = {
           event?: string
           id?: string
           ip_hash?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           outcome?: string
           reason?: string | null
         }
@@ -829,6 +846,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content?: string | null
           created_at?: string
@@ -860,6 +878,7 @@ export type Database = {
           user_id: string
           zip: string
         }
+        ComputedFields: never
         Insert: {
           city: string
           created_at?: string
@@ -895,6 +914,7 @@ export type Database = {
           state: string | null
           zip: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           city?: string | null
@@ -915,7 +935,7 @@ export type Database = {
       }
       services: {
         Row: {
-          bullets: Json
+          bullets: NonNullable<Json>
           category: string
           created_at: string
           description: string
@@ -929,8 +949,9 @@ export type Database = {
           starting_at: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          bullets?: Json
+          bullets?: NonNullable<Json>
           category: string
           created_at?: string
           description: string
@@ -945,7 +966,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          bullets?: Json
+          bullets?: NonNullable<Json>
           category?: string
           created_at?: string
           description?: string
@@ -964,6 +985,12 @@ export type Database = {
       site_settings: {
         Row: {
           address: string
+          booking_days: number[]
+          booking_first_hour: number
+          booking_last_hour: number
+          booking_max_days_ahead: number
+          booking_min_lead_minutes: number
+          booking_timezone: string
           business_hours: string
           company_name: string
           created_at: string
@@ -972,12 +999,12 @@ export type Database = {
           emergency_phone: string
           google_review_url: string | null
           id: string
-          notification_templates: Json
+          notification_templates: NonNullable<Json>
           notify_email_enabled: boolean
           notify_on_reschedule: boolean
           notify_on_status_change: boolean
           notify_sms_enabled: boolean
-          quote_estimator: Json
+          quote_estimator: NonNullable<Json>
           quote_estimator_enabled: boolean
           review_request_delay_hours: number
           review_request_enabled: boolean
@@ -990,8 +1017,15 @@ export type Database = {
           twilio_from_phone: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string
+          booking_days?: number[]
+          booking_first_hour?: number
+          booking_last_hour?: number
+          booking_max_days_ahead?: number
+          booking_min_lead_minutes?: number
+          booking_timezone?: string
           business_hours?: string
           company_name?: string
           created_at?: string
@@ -1000,12 +1034,12 @@ export type Database = {
           emergency_phone?: string
           google_review_url?: string | null
           id?: string
-          notification_templates?: Json
+          notification_templates?: NonNullable<Json>
           notify_email_enabled?: boolean
           notify_on_reschedule?: boolean
           notify_on_status_change?: boolean
           notify_sms_enabled?: boolean
-          quote_estimator?: Json
+          quote_estimator?: NonNullable<Json>
           quote_estimator_enabled?: boolean
           review_request_delay_hours?: number
           review_request_enabled?: boolean
@@ -1020,6 +1054,12 @@ export type Database = {
         }
         Update: {
           address?: string
+          booking_days?: number[]
+          booking_first_hour?: number
+          booking_last_hour?: number
+          booking_max_days_ahead?: number
+          booking_min_lead_minutes?: number
+          booking_timezone?: string
           business_hours?: string
           company_name?: string
           created_at?: string
@@ -1028,12 +1068,12 @@ export type Database = {
           emergency_phone?: string
           google_review_url?: string | null
           id?: string
-          notification_templates?: Json
+          notification_templates?: NonNullable<Json>
           notify_email_enabled?: boolean
           notify_on_reschedule?: boolean
           notify_on_status_change?: boolean
           notify_sms_enabled?: boolean
-          quote_estimator?: Json
+          quote_estimator?: NonNullable<Json>
           quote_estimator_enabled?: boolean
           review_request_delay_hours?: number
           review_request_enabled?: boolean
@@ -1060,6 +1100,7 @@ export type Database = {
           skills: string[]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -1091,6 +1132,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1110,12 +1152,22 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      booking_slot_status: {
+        Args: {
+          _check_rules?: boolean
+          _date: string
+          _exclude_booking?: string
+          _hour: number
+          _service_slug: string
+        }
+        Returns: Json
+      }
       check_and_hit_rate_limit: {
         Args: { _key: string; _max: number; _window_seconds: number }
         Returns: boolean
       }
       get_product_auto_ratings: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           auto_confidence: number
           auto_rating: number
@@ -1127,7 +1179,7 @@ export type Database = {
         }[]
       }
       get_site_settings_public: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           address: string
           business_hours: string
@@ -1140,6 +1192,16 @@ export type Database = {
           tagline: string
         }[]
       }
+      get_slot_availability: {
+        Args: { _date: string; _service_slug: string }
+        Returns: {
+          available: boolean
+          booked: number
+          capacity: number
+          code: string
+          hour: number
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1147,7 +1209,33 @@ export type Database = {
         }
         Returns: boolean
       }
-      prune_observability_events: { Args: never; Returns: number }
+      lock_booking_slot: {
+        Args: { _date: string; _hour: number }
+        Returns: undefined
+      }
+      prune_observability_events: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      reserve_booking: {
+        Args: {
+          _city: string
+          _email: string
+          _full_name: string
+          _notes: string
+          _order_id: string
+          _phone: string
+          _scheduled_date: string
+          _scheduled_hour: number
+          _service_name: string
+          _service_slug: string
+          _state: string
+          _street: string
+          _user_id: string
+          _zip: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       app_role: "admin" | "customer"
