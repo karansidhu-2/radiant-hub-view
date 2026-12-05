@@ -69,6 +69,13 @@ const BUSINESS_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
  * - Else capacity = total active technicians.
  * - Falls back to site_settings.crew_capacity (or 1) when no technicians exist,
  *   preserving previous behavior for projects that haven't onboarded a crew yet.
+ *
+ * NOTE: this is still used by getBookedSlots (read-only display) and by
+ * adminRescheduleBooking's pre-check. The authoritative version of this same
+ * logic now also lives in SQL inside booking_slot_status() (see
+ * supabase/migrations/20260805100000_shared_booking_reservation.sql), which is
+ * what actually gets enforced atomically for every booking write via
+ * reserve_booking() and the bookings_enforce_capacity trigger.
  */
 async function computeCapacity(admin: any, serviceSlug?: string | null) {
   let requiredSkill: string | null = null;
@@ -93,6 +100,18 @@ async function computeCapacity(admin: any, serviceSlug?: string | null) {
   return settings?.crew_capacity_enabled ? Math.max(1, settings.crew_capacity ?? 1) : 1;
 }
 
+// Maps reserve_booking()'s jsonb error codes to a user-facing message. Keep in
+// sync with booking_slot_status() in the migration referenced above.
+const BOOKING_CODE_MESSAGES: Record<string, string> = {
+  invalid_zip: "That ZIP code doesn't look valid.",
+  zip_not_covered: "ZIP not in service area",
+  invalid_service: "That service isn't available for booking.",
+  invalid_time: "Please provide a valid date and hour.",
+  outside_hours: "That hour is outside our booking hours.",
+  closed_day: "We don't take bookings on that day of the week.",
+  past: "That time is too soon — please pick a later slot.",
+  too_far: "That date is too far in advance to book yet.",
+};
 
 export const createBooking = createServerFn({ method: "POST" })
   .inputValidator((d: z.infer<typeof bookingSchema>) => bookingSchema.parse(d))
@@ -103,67 +122,80 @@ export const createBooking = createServerFn({ method: "POST" })
     const { optionalUserId } = await import("./optional-auth.server");
     const userId = await optionalUserId();
 
-    // verify ZIP is served
-    const { data: area } = await supabaseAdmin
-      .from("service_areas").select("zip").eq("zip", data.zip).eq("active", true).maybeSingle();
-    if (!area) throw new Error("ZIP not in service area");
+    // All booking creation now goes through the single shared reserve_booking()
+    // database function (see
+    // supabase/migrations/20260805100000_shared_booking_reservation.sql), which
+    // atomically checks ZIP coverage, business hours/days, minimum lead time,
+    // max advance window, and slot capacity under an advisory lock, then
+    // inserts - all in one transaction. This replaces the previous
+    // check-then-insert pattern here, which had a race window between the
+    // capacity SELECT and the bookings INSERT that two concurrent requests for
+    // the same slot could both pass.
+    const { data: result, error } = await supabaseAdmin.rpc("reserve_booking", {
+      _user_id: userId,
+      _order_id: null,
+      _service_slug: data.service_slug ?? null,
+      _service_name: data.service_name,
+      _full_name: data.full_name,
+      _email: data.email,
+      _phone: data.phone,
+      _street: data.street,
+      _city: data.city,
+      _state: data.state,
+      _zip: data.zip,
+      _scheduled_date: data.scheduled_date,
+      _scheduled_hour: data.scheduled_hour,
+      _notes: data.notes ?? null,
+    });
+    if (error) throw new Error(error.message);
+    const res = result as {
+      ok: boolean; code: string; id?: string; reference?: string;
+      capacity?: number; count?: number;
+    };
 
-    // enforce per-slot capacity based on active qualified technicians (or settings fallback)
-    const cap = await computeCapacity(supabaseAdmin, data.service_slug ?? null);
-
-    const { count } = await supabaseAdmin
-      .from("bookings")
-      .select("id", { count: "exact", head: true })
-      .eq("scheduled_date", data.scheduled_date)
-      .eq("scheduled_hour", data.scheduled_hour)
-      .neq("status", "cancelled");
-    if ((count ?? 0) >= cap) {
-      const [y, m, d] = data.scheduled_date.split("-").map(Number);
-      const base = new Date(Date.UTC(y, m - 1, d));
-      const dates = [0, 1, 2].map((i) => {
-        const dt = new Date(base); dt.setUTCDate(base.getUTCDate() + i);
-        return dt.toISOString().slice(0, 10);
-      });
-      const { data: rows } = await supabaseAdmin
-        .from("bookings")
-        .select("scheduled_date, scheduled_hour")
-        .in("scheduled_date", dates)
-        .neq("status", "cancelled");
-      const counts: Record<string, Record<number, number>> = {};
-      for (const r of rows ?? []) {
-        counts[r.scheduled_date] ??= {};
-        counts[r.scheduled_date][r.scheduled_hour] = (counts[r.scheduled_date][r.scheduled_hour] ?? 0) + 1;
-      }
-      const suggestions: { date: string; hour: number }[] = [];
-      const sameDayOpen = BUSINESS_HOURS
-        .filter((h) => h !== data.scheduled_hour && (counts[data.scheduled_date]?.[h] ?? 0) < cap)
-        .sort((a, b) => Math.abs(a - data.scheduled_hour) - Math.abs(b - data.scheduled_hour));
-      for (const h of sameDayOpen) suggestions.push({ date: data.scheduled_date, hour: h });
-      for (const dt of dates.slice(1)) {
-        for (const h of BUSINESS_HOURS) {
-          if ((counts[dt]?.[h] ?? 0) < cap) suggestions.push({ date: dt, hour: h });
+    if (!res?.ok) {
+      if (res?.code === "slot_full" || res?.code === "no_qualified_technician") {
+        // Surface nearby alternatives, computed with the exact same rules
+        // reserve_booking() just used (get_slot_availability runs the same
+        // booking_slot_status() checks), so suggestions are never stale
+        // relative to the authoritative check.
+        const [y, m, d] = data.scheduled_date.split("-").map(Number);
+        const base = new Date(Date.UTC(y, m - 1, d));
+        const dates = [0, 1, 2].map((i) => {
+          const dt = new Date(base); dt.setUTCDate(base.getUTCDate() + i);
+          return dt.toISOString().slice(0, 10);
+        });
+        const suggestions: { date: string; hour: number }[] = [];
+        for (const dt of dates) {
+          if (suggestions.length >= 6) break;
+          const { data: avail } = await supabaseAdmin.rpc("get_slot_availability", {
+            _date: dt, _service_slug: data.service_slug ?? null,
+          });
+          const open = (avail ?? [])
+            .filter((r: any) => r.available && !(dt === data.scheduled_date && r.hour === data.scheduled_hour))
+            .sort((a: any, b: any) =>
+              Math.abs(a.hour - data.scheduled_hour) - Math.abs(b.hour - data.scheduled_hour));
+          for (const r of open) {
+            suggestions.push({ date: dt, hour: r.hour });
+            if (suggestions.length >= 6) break;
+          }
         }
+        const alts = suggestions.slice(0, 6);
+        await supabaseAdmin.from("capacity_conflicts").insert({
+          scheduled_date: data.scheduled_date,
+          scheduled_hour: data.scheduled_hour,
+          capacity: res.capacity ?? 0,
+          count: res.count ?? 0,
+          source: "booking",
+          note: `${userId ? "Customer" : "Guest"} booking blocked for ${data.service_name} — ${data.full_name}`,
+          created_by: userId,
+        }).then(() => {}, () => {});
+        throw new Error(`That time slot is fully booked. Please pick another.||ALTS||${JSON.stringify(alts)}`);
       }
-      const alts = suggestions.slice(0, 6);
-      await supabaseAdmin.from("capacity_conflicts").insert({
-        scheduled_date: data.scheduled_date,
-        scheduled_hour: data.scheduled_hour,
-        capacity: cap,
-        count: (count ?? 0) + 1,
-        source: "booking",
-        note: `${userId ? "Customer" : "Guest"} booking blocked for ${data.service_name} — ${data.full_name}`,
-        created_by: userId,
-      }).then(() => {}, () => {});
-      throw new Error(`That time slot is fully booked. Please pick another.||ALTS||${JSON.stringify(alts)}`);
+      throw new Error(BOOKING_CODE_MESSAGES[res?.code] ?? "Unable to book that slot. Please try another time.");
     }
 
-    const { data: row, error } = await supabaseAdmin
-      .from("bookings")
-      .insert({ ...data, user_id: userId, notes: data.notes ?? null })
-      .select("id, reference")
-      .single();
-    if (error) throw new Error(error.message);
-    return row;
+    return { id: res.id, reference: res.reference };
   });
 
 // ---------- Create order (cart checkout) ----------
@@ -688,7 +720,14 @@ export const adminRescheduleBooking = createServerFn({ method: "POST" })
     if (!Number.isInteger(data.scheduled_hour) || data.scheduled_hour < 8 || data.scheduled_hour > 18) {
       throw new Error("Hour must be between 8 and 18");
     }
-    // enforce per-slot capacity (excluding the booking itself), skill-aware
+    // Pre-check for a friendly "fully booked, here are alternatives" message.
+    // NOTE: this pre-check is a UX convenience only. The actual update below
+    // is still protected by the bookings_enforce_capacity trigger (see
+    // supabase/migrations/20260805100000_shared_booking_reservation.sql),
+    // which re-validates capacity atomically under an advisory lock at the
+    // moment of the UPDATE - so a race between this pre-check and the write
+    // cannot result in overbooking, only (rarely) in a less-friendly raw
+    // error surfacing if another booking lands in the same slot in between.
     const { supabaseAdmin: _adminForCap } = await import("@/integrations/supabase/client.server");
     const { data: svcRow } = await context.supabase
       .from("bookings").select("service_slug").eq("id", data.id).maybeSingle();
@@ -753,7 +792,15 @@ export const adminRescheduleBooking = createServerFn({ method: "POST" })
       .eq("id", data.id)
       .select("*")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) {
+      // The DB trigger raises "BOOKING_SLOT_FULL: <code> (capacity N)" if our
+      // pre-check above raced with another write. Surface the same friendly
+      // message rather than a raw Postgres error.
+      if (error.message?.includes("BOOKING_SLOT_FULL")) {
+        throw new Error("That time slot is fully booked (crew capacity reached). Pick another.");
+      }
+      throw new Error(error.message);
+    }
     if (row) {
       const { notifyBookingEvent } = await import("./booking-email.server");
       await notifyBookingEvent(row as any, "rescheduled").catch((e) =>
