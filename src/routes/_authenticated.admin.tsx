@@ -30,19 +30,37 @@ import { isCurrentUserAdmin } from "@/lib/hvac.functions";
 // tampered client can never paint (or fetch) admin surfaces. The verdict is
 // cached in TanStack Query for 5 minutes and warmed by link preloading, so
 // re-entering /admin is instant instead of a fresh round-trip every time.
-const adminVerdictQuery = {
-  queryKey: ["admin", "verdict"] as const,
+//
+// IMPORTANT: the cache key is scoped by user id. A global, unscoped key here
+// previously let a stale verdict from one user/session leak into another
+// user's (or the same user's post-role-change) navigation — e.g. a newly
+// granted admin, or a second account signed into the same browser, could be
+// redirected away from /admin by a cached "false" that belonged to someone
+// else. Scoping by uid guarantees a fresh server check the first time any
+// given user hits the admin route in a session.
+const adminVerdictQuery = (userId: string) => ({
+  queryKey: ["admin", "verdict", userId] as const,
   queryFn: () => isCurrentUserAdmin(),
   staleTime: 5 * 60_000,
   gcTime: 10 * 60_000,
   retry: 0,
-};
+});
 
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context }) => {
+    const userId = (context as any)?.user?.id as string | undefined;
     let ok = false;
     try {
-      ok = Boolean(await (context as any).queryClient.ensureQueryData(adminVerdictQuery));
+      // No verified user id on context (should not happen under
+      // `_authenticated`, but fail closed if it ever does) — never cache,
+      // always ask the server fresh.
+      if (!userId) {
+        ok = Boolean(await isCurrentUserAdmin());
+      } else {
+        ok = Boolean(
+          await (context as any).queryClient.ensureQueryData(adminVerdictQuery(userId))
+        );
+      }
     } catch {
       ok = false;
     }
