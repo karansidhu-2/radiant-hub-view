@@ -31,3 +31,10 @@ dist-ssr
 *.sln
 *.sw?
 tests/visual/__diffs__/
+
+# Environment files — never track these, even when they currently hold only
+# public values (VITE_* / anon keys). .env.example stays tracked as the
+# documented, safe template.
+.env
+.env.*
+!.env.example
