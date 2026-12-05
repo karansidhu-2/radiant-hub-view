@@ -240,94 +240,84 @@ export const createOrder = createServerFn({ method: "POST" })
         throw new Error("ZIP not in service area");
       }
 
-      // Authoritative product lookup — never trust client-supplied prices.
-      const slugs = Array.from(new Set(data.items.map((i) => i.product_slug)));
-      const { data: products, error: prodErr } = await supabaseAdmin
-        .from("products")
-        .select("slug, name, brand, price, installation_fee, stock, available, published")
-        .in("slug", slugs);
-      if (prodErr) throw new Error(prodErr.message);
-      const byslug = new Map((products ?? []).map((p) => [p.slug, p]));
-
-      type Priced = {
-        product_slug: string; product_name: string; brand: string | null;
-        quantity: number; unit_price: number; installation_fee: number; include_installation: boolean;
-      };
-      const priced: Priced[] = [];
-      for (const it of data.items) {
-        const p = byslug.get(it.product_slug);
-        if (!p) throw new Error(`Product not found: ${it.product_slug}`);
-        if (!p.published || p.available === false) throw new Error(`Product unavailable: ${p.name}`);
-        if (typeof p.stock === "number" && p.stock < it.quantity) {
-          throw new Error(`Insufficient stock for ${p.name} (have ${p.stock}, requested ${it.quantity})`);
-        }
-        priced.push({
-          product_slug: p.slug,
-          product_name: p.name,
-          brand: p.brand ?? null,
+      // All order creation now goes through create_order_atomic() (see
+      // supabase/migrations/20260805100100_atomic_order_creation.sql), which
+      // locks and atomically decrements stock for every line item, prices
+      // everything from the authoritative product rows, and inserts the
+      // order, its items, and (if applicable) the installation booking all
+      // in ONE transaction. This replaces the previous flow, which checked
+      // stock but never decremented it anywhere (allowing overselling under
+      // concurrency) and performed order/order_items/booking as three
+      // separate, non-atomic inserts (a failure partway through could leave
+      // a stale order with no items, or silently missing its installation
+      // booking, with no rollback of the order itself).
+      const { data: result, error } = await supabaseAdmin.rpc("create_order_atomic", {
+        p_user_id: userId,
+        p_full_name: data.full_name,
+        p_email: data.email,
+        p_phone: data.phone,
+        p_street: data.street,
+        p_city: data.city,
+        p_state: data.state,
+        p_zip: data.zip,
+        p_scheduled_date: data.scheduled_date,
+        p_scheduled_hour: data.scheduled_hour,
+        p_notes: data.notes ?? null,
+        p_items: data.items.map((it) => ({
+          product_slug: it.product_slug,
           quantity: it.quantity,
-          unit_price: Number(p.price),
-          installation_fee: Number(p.installation_fee ?? 0),
           include_installation: it.include_installation,
+        })),
+      });
+      if (error) throw new Error(error.message);
+      const res = result as {
+        ok: boolean; code?: string; product_slug?: string; product_name?: string;
+        available_stock?: number; requested?: number;
+        id?: string; reference?: string; subtotal?: number; installation_total?: number; total?: number;
+      };
+
+      if (!res?.ok) {
+        const codeMessages: Record<string, string> = {
+          no_items: "Your cart is empty.",
+          invalid_item: "One of the items in your cart is invalid.",
+          not_found: `Product not found: ${res?.product_slug ?? "unknown"}`,
+          unavailable: `Product unavailable: ${res?.product_name ?? res?.product_slug ?? "item"}`,
+          insufficient_stock: `Insufficient stock for ${res?.product_name ?? res?.product_slug ?? "item"} (have ${res?.available_stock ?? 0}, requested ${res?.requested ?? "?"})`,
+        };
+        const msg = codeMessages[res?.code ?? ""] ?? "Unable to complete checkout. Please try again.";
+        await logRpcAudit({
+          event: "createOrder.denied", outcome: "denied", reason: res?.code ?? "unknown",
+          entity_type: "order", actor_user_id: userId,
+          metadata: { item_count: data.items.length, product_slug: res?.product_slug },
         });
-      }
-
-      const subtotal = priced.reduce((s, it) => s + it.unit_price * it.quantity, 0);
-      const installationTotal = priced.reduce(
-        (s, it) => s + (it.include_installation ? it.installation_fee * it.quantity : 0), 0);
-      const total = subtotal + installationTotal;
-
-      const { data: order, error } = await supabaseAdmin
-        .from("orders")
-        .insert({
-          user_id: userId,
-          full_name: data.full_name, email: data.email, phone: data.phone,
-          street: data.street, city: data.city, state: data.state, zip: data.zip,
-          scheduled_date: data.scheduled_date, scheduled_hour: data.scheduled_hour,
-          notes: data.notes ?? null,
-          subtotal, installation_total: installationTotal, total,
-        })
-        .select("id, reference")
-        .single();
-      if (error || !order) throw new Error(error?.message || "Failed to create order");
-
-      const { error: itemErr } = await supabaseAdmin.from("order_items").insert(
-        priced.map((it) => ({ ...it, order_id: order.id }))
-      );
-      if (itemErr) throw new Error(itemErr.message);
-
-      if (data.scheduled_date && data.scheduled_hour) {
-        await supabaseAdmin.from("bookings").insert({
-          user_id: userId,
-          order_id: order.id,
-          full_name: data.full_name, email: data.email, phone: data.phone,
-          street: data.street, city: data.city, state: data.state, zip: data.zip,
-          service_slug: "new-system-install", service_name: `Installation for order ${order.reference}`,
-          scheduled_date: data.scheduled_date, scheduled_hour: data.scheduled_hour,
-          notes: `Order ${order.reference}`,
-        });
+        throw new Error(msg);
       }
 
       await logRpcAudit({
         event: "createOrder.success",
         outcome: "success",
         entity_type: "order",
-        entity_id: order.id,
+        entity_id: res.id,
         actor_user_id: userId,
         metadata: {
-          reference: order.reference,
-          item_count: priced.length,
-          quantities: priced.map((it) => ({ slug: it.product_slug, qty: it.quantity, install: it.include_installation })),
-          computed_total: total,
+          reference: res.reference,
+          item_count: data.items.length,
+          quantities: data.items.map((it) => ({ slug: it.product_slug, qty: it.quantity, install: it.include_installation })),
+          computed_total: res.total,
           has_installation_booking: Boolean(data.scheduled_date && data.scheduled_hour),
         },
       });
 
-      return order;
+      return { id: res.id, reference: res.reference };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       // Skip re-logging already-logged denials.
-      if (!msg.startsWith("ZIP not in service area") && !msg.startsWith("Too many requests")) {
+      const alreadyLogged =
+        msg.startsWith("ZIP not in service area") || msg.startsWith("Too many requests") ||
+        msg.startsWith("Your cart is empty") || msg.startsWith("One of the items") ||
+        msg.startsWith("Product not found") || msg.startsWith("Product unavailable") ||
+        msg.startsWith("Insufficient stock") || msg.startsWith("Unable to complete checkout");
+      if (!alreadyLogged) {
         await logRpcAudit({
           event: "createOrder.error", outcome: "error", reason: msg.slice(0, 200),
           entity_type: "order", actor_user_id: userId,
