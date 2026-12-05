@@ -89,26 +89,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     if (!user) { setIsAdmin(false); return; }
     (async () => {
+      // Admin status is decided SERVER-SIDE ONLY via has_role(), a
+      // SECURITY DEFINER function backed by the `user_roles` table. The
+      // actual grant (allowlist email -> admin role) happens exclusively
+      // in the `handle_new_user` trigger at signup time, and in the
+      // one-time backfill migration for pre-existing users. This effect
+      // used to ALSO query `admin_allowlist` client-side and INSERT into
+      // `user_roles` from the browser if the user's email matched — a
+      // second, redundant grant path that:
+      //   1. Depended entirely on `admin_allowlist`'s SELECT policy and
+      //      `user_roles`'s (lack of an) authenticated INSERT policy to
+      //      stay safe — a single RLS change elsewhere could silently
+      //      turn this into a client-side privilege escalation bug.
+      //   2. Could never actually *revoke* access: if an admin's role row
+      //      was deleted but their email stayed on the allowlist, nothing
+      //      here prevented a future reinstatement path from existing.
+      // Removing it means there is now exactly one place that grants the
+      // admin role (server-side, on signup/backfill), and exactly one
+      // place that checks it (has_role()). Removing an admin's row from
+      // `user_roles` server-side is now sufficient on its own.
       const { data: hasAdmin } = await supabase.rpc("has_role", {
         _user_id: user.id,
         _role: "admin",
       });
       if (cancelled) return;
-      if (hasAdmin) { setIsAdmin(true); return; }
-      const email = user.email?.toLowerCase();
-      if (!email) { setIsAdmin(false); return; }
-      const { data: allow } = await supabase
-        .from("admin_allowlist")
-        .select("email")
-        .ilike("email", email)
-        .maybeSingle();
-      if (cancelled) return;
-      if (allow) {
-        await supabase.from("user_roles").insert({ user_id: user.id, role: "admin" });
-        if (!cancelled) setIsAdmin(true);
-      } else {
-        setIsAdmin(false);
-      }
+      setIsAdmin(Boolean(hasAdmin));
     })();
     return () => { cancelled = true; };
   }, [user]);
