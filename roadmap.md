@@ -8,3 +8,4 @@
 - [ ] Fix verified authorization and private-data exposure issues found by the audit and security scans
 - [ ] Repair broken detail/audit pages, loading recovery, reporting exports, and admin operational screens
 - [ ] Re-run app checks and security scans after the fixes
+- [ ] Assess and set up customer payment collection; confirm provider, test-mode flow, account/plan prerequisites, and required user approval before enabling anything
